@@ -1,0 +1,69 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--p:#ff6fa5;--d:#d6336c;--l:#fff0f6;--t:#4a2b3a}*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--l);color:var(--t);padding:48px 14px 90px}
+h1{color:var(--d);font-size:22px;margin:6px 0}.c{background:#fff;border-radius:18px;padding:12px;margin:10px 0;box-shadow:0 2px 8px #ff6fa533}
+input{width:100%;padding:9px;margin:3px 0;border:1px solid #ffc2d9;border-radius:10px;font-size:15px}
+button{background:var(--p);color:#fff;border:0;border-radius:12px;padding:9px 14px;margin:3px;font-size:15px}
+button.g{background:#ffe0ec;color:var(--d)}nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;padding:6px}nav button{flex:1}
+.b{padding:9px 12px;border-radius:16px;margin:6px 0;max-width:85%}.m{background:#ffd6e7}.u{background:var(--p);color:#fff;margin-left:auto}
+</style></head><body><div id="a"></div><nav id="n"></nav>
+<script src="core.js"></script>
+<script>
+let S, tab = 'r', gate = null, chat = [];
+const A = window.Android || { load: () => localStorage.s || '', save: s => localStorage.s = s, gate: () => '', allow() {}, home() {}, access() {} };
+const post = (u, k, b) => new Promise(r => { window.__cb = r; A.post(u, k, JSON.stringify(b), '__cb'); });
+const $ = i => document.getElementById(i), commit = () => A.save(JSON.stringify(S));
+const SYS = `Tu es Roxy, assistante bienveillante mais ferme qui aide une étudiante à réduire son temps d'écran. Elle veut ouvrir {X}. Règles : 1) demande pourquoi. 2) Si la raison est utile (message à envoyer, contenu précis à chercher, urgence) demande combien de minutes puis autorise. 3) Si c'est juste du divertissement ou du repos : demande ce qu'elle doit faire pour l'école ou ses projets, ce qu'elle a révisé et combien de temps ; pose UNE question précise sur le thème du cours ; si la réponse est correcte demande la durée voulue puis autorise, sinon refuse gentiment (decision deny, définitif). Si le temps est écoulé, demande si elle veut du temps en plus. 2 phrases max, sans culpabiliser, en français. Réponds UNIQUEMENT en JSON : {"say":"...","decision":"talk|allow|deny","min":nombre,"cat":"travail|détente|message|autre"}`;
+function start() {
+  try { S = JSON.parse(A.load()); } catch (e) {}
+  if (!S || !S.rules) S = Core.def();
+  S.url = S.url || 'https://api.groq.com/openai/v1/chat/completions'; S.model = S.model || 'llama-3.3-70b-versatile';
+  Core.archive(S); commit();
+  const g = A.gate(); gate = g ? JSON.parse(g) : null; chat = [];
+  if (gate) ai(gate.exp ? '[Le temps est écoulé]' : 'Je veux ouvrir ' + gate.app); else render();
+}
+async function ai(txt) {
+  chat.push({ role: 'user', content: txt }); render();
+  const say = (s, d) => chat.push({ role: 'assistant', content: JSON.stringify({ say: s, decision: d || 'talk' }) });
+  if (!S.key) { say('Ajoute ta clé gratuite dans Réglages pour discuter avec moi 🎀'); return render(); }
+  try {
+    const raw = await post(S.url, S.key, { model: S.model, max_tokens: 300, temperature: 0.4,
+      messages: [{ role: 'system', content: SYS.replace('{X}', gate.app + (gate.tab ? ' (' + gate.tab + ')' : '')) }, ...chat] });
+    const j = JSON.parse(raw);
+    if (j.error) throw new Error(j.error.message || 'erreur');
+    const t = j.choices[0].message.content;
+    let o; try { o = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) { o = { say: t, decision: 'talk' }; }
+    chat.push({ role: 'assistant', content: JSON.stringify(o) });
+    if (o.decision === 'allow' || o.decision === 'deny') {
+      Core.log(S, { app: gate.app, tab: gate.tab, cat: o.cat, min: o.min, ok: o.decision === 'allow' }); commit();
+      if (o.decision === 'allow') setTimeout(() => A.allow(Math.max(1, +o.min || 5)), 2000);
+    }
+  } catch (e) { say('Oups : ' + e.message + ' 🥺'); }
+  render();
+}
+function send() { const i = $('q'); if (i.value.trim()) ai(i.value.trim()); }
+const ed = (id, k, v) => { Core.editRule(S, id, { [k]: v }); commit(); };
+const act = f => { f(); commit(); render(); };
+function render() {
+  if (gate) {
+    $('n').innerHTML = '';
+    $('a').innerHTML = '<h1>🎀 Roxy</h1>' + chat.slice(1).map(m => m.role === 'user' ? `<div class="b u">${m.content.replace(/</g, '&lt;')}</div>` : `<div class="b m">${(() => { try { return JSON.parse(m.content).say; } catch (e) { return m.content; } })()}</div>`).join('') +
+      '<input id="q" placeholder="Écris à Roxy…"><button onclick="send()">Envoyer</button><button class="g" onclick="A.home()">🏠 Finalement non</button>';
+    return;
+  }
+  $('n').innerHTML = [['r', '🎀 Blocages'], ['b', '📊 Bilan'], ['s', '⚙️ Réglages']].map(([k, l]) => `<button class="${tab === k ? '' : 'g'}" onclick="tab='${k}';render()">${l}</button>`).join('');
+  let h = '';
+  if (tab === 'r') {
+    h = '<h1>Ce que je bloque</h1>' + S.rules.map(r => `<div class="c"><input value="${r.app}" onchange="ed('${r.id}','app',this.value)" placeholder="Appli"><input value="${r.pkg}" onchange="ed('${r.id}','pkg',this.value)" placeholder="Package"><input value="${r.tab}" onchange="ed('${r.id}','tab',this.value)" placeholder="Onglet (vide = appli entière)"><input value="${r.kw}" onchange="ed('${r.id}','kw',this.value)" placeholder="Mots repérés dans l'onglet, séparés par des virgules"><label><input type="checkbox" style="width:auto" ${r.on ? 'checked' : ''} onchange="ed('${r.id}','on',this.checked)"> actif</label> <button class="g" onclick="act(()=>Core.moveRule(S,'${r.id}',-1))">↑</button><button class="g" onclick="act(()=>Core.moveRule(S,'${r.id}',1))">↓</button><button class="g" onclick="act(()=>Core.delRule(S,'${r.id}'))">🗑</button></div>`).join('') +
+      [['Instagram', 'com.instagram.android'], ['Snapchat', 'com.snapchat.android'], ['Pinterest', 'com.pinterest'], ['Autre', '']].map(([a, p]) => `<button onclick="act(()=>Core.addRule(S,'${a}','${p}'))">➕ ${a}</button>`).join('');
+  } else if (tab === 'b') {
+    const w = Core.review(S, Core.weekKey(Date.now())), row = x => `<div class="c"><b>Semaine du ${x.wk}</b><br>${x.asks} demandes · ${x.opens} ouvertures · ${x.minutes} min utilisées<br>🌸 ${x.refused} fois où tu as renoncé (≈ ${x.saved} min économisées, estimation)<br>${Object.entries(x.cats).map(([c, m]) => c + ' ' + m + ' min').join(' · ') || '—'}</div>`;
+    h = '<h1>Mon bilan</h1>' + row(w) + '<h1>Semaines passées</h1>' + (Object.keys(S.weeks).sort().reverse().map(k => row(S.weeks[k])).join('') || '<div class="c">Pas encore de semaine terminée.</div>');
+  } else {
+    h = `<h1>Réglages</h1><div class="c"><button onclick="A.access()">Activer le blocage (Accessibilité)</button></div><div class="c"><b>IA gratuite</b><br><small>Crée un compte gratuit sur console.groq.com (sans carte bancaire), va dans « API Keys », crée une clé et colle-la ici.</small><input type="password" value="${S.key}" placeholder="Clé API" onchange="S.key=this.value.trim();commit()"><input value="${S.model}" onchange="S.model=this.value.trim();commit()"><input value="${S.url}" onchange="S.url=this.value.trim();commit()"><button class="g" onclick="act(()=>{S.url='https://api.groq.com/openai/v1/chat/completions';S.model='llama-3.3-70b-versatile'})">Groq</button><button class="g" onclick="act(()=>{S.url='https://api.mistral.ai/v1/chat/completions';S.model='mistral-small-latest'})">Mistral</button></div>`;
+  }
+  $('a').innerHTML = h;
+}
+start();
+</script></body></html>
